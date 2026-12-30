@@ -16,7 +16,7 @@ import { BOMB_FUSE_MS, type Special } from '@/game/engine';
 import { CLEAR_MS, fallMs, LAND_MS, SHUFFLE_MS, SWAP_MS } from '@/game/timing';
 import type { ViewPiece } from '@/game/use-game';
 
-type ImageSet = Record<Special | 'plain', number>;
+type ImageSet = Record<Exclude<Special, 'color'> | 'plain', number>;
 
 export const CANDY_IMAGES: ImageSet[] = [
   {
@@ -51,13 +51,26 @@ export const CANDY_IMAGES: ImageSet[] = [
   },
 ];
 
-type Props = { piece: ViewPiece; cell: number; selected: boolean; hinted: boolean };
+export const COLOR_BOMB: number = require('@/assets/images/game/beijinho.webp');
+
+export const candyImage = (kind: number, special: Special | null) =>
+  special === 'color' ? COLOR_BOMB : CANDY_IMAGES[kind][special ?? 'plain'];
+
+type Props = {
+  piece: ViewPiece;
+  cell: number;
+  /** Which cells of its column are not holes, from the top. */
+  column: boolean[];
+  selected: boolean;
+  hinted: boolean;
+};
 
 /** Most candies stay put in any given step: only the ones that change are rendered again. */
 export const Candy = memo(CandyView, (a, b) => {
   const [p, q] = [a.piece, b.piece];
   return (
     a.cell === b.cell &&
+    a.column === b.column &&
     a.selected === b.selected &&
     a.hinted === b.hinted &&
     p.row === q.row &&
@@ -69,8 +82,16 @@ export const Candy = memo(CandyView, (a, b) => {
   );
 });
 
-function CandyView({ piece, cell, selected, hinted }: Props) {
-  const { row, col, motion, clearing, delay, special, entryRow, pop } = piece;
+/** Candies fade as they fall past a hole of the board, and into it from above. */
+function visibility(column: boolean[], y: number) {
+  'worklet';
+  const row = Math.floor(y);
+  const part = y - row;
+  return (column[row] ? 1 - part : 0) + (part > 0 && column[row + 1] ? part : 0);
+}
+
+function CandyView({ piece, cell, column, selected, hinted }: Props) {
+  const { row, col, motion, clearing, collected, delay, special, entryRow, pop } = piece;
   const startRow = entryRow ?? row;
   const previousRow = useRef(startRow);
 
@@ -108,7 +129,10 @@ function CandyView({ piece, cell, selected, hinted }: Props) {
   }, [row, col, motion, x, y, squash]);
 
   useEffect(() => {
-    if (clearing) {
+    if (collected) {
+      // The flier that takes its place is already there, on top of it.
+      scale.set(withDelay(delay + 20, withTiming(0, { duration: 0 })));
+    } else if (clearing) {
       // A wrapped candy swells before it goes off; the others wait for the blast to reach them.
       const fuse = special === 'bomb' && delay >= BOMB_FUSE_MS ? BOMB_FUSE_MS : 0;
       scale.set(
@@ -129,7 +153,7 @@ function CandyView({ piece, cell, selected, hinted }: Props) {
         ),
       );
     }
-  }, [clearing, delay, special, pop, scale]);
+  }, [clearing, collected, delay, special, pop, scale]);
 
   useEffect(() => {
     if (!selected) return;
@@ -161,6 +185,7 @@ function CandyView({ piece, cell, selected, hinted }: Props) {
   }, [hinted, wiggle]);
 
   const animatedStyle = useAnimatedStyle(() => ({
+    opacity: visibility(column, y.get()),
     transform: [
       { translateX: x.get() * cell },
       { translateY: y.get() * cell + squash.get() * cell * 0.06 },
@@ -176,7 +201,7 @@ function CandyView({ piece, cell, selected, hinted }: Props) {
       pointerEvents="none"
       style={[styles.cell, { width: cell, height: cell, zIndex: selected ? 1 : 0 }, animatedStyle]}>
       <Image
-        source={CANDY_IMAGES[piece.kind][piece.special ?? 'plain']}
+        source={candyImage(piece.kind, piece.special)}
         style={styles.image}
         contentFit="contain"
       />

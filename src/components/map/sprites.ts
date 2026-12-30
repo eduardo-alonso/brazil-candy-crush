@@ -20,5 +20,8 @@ export const SPRITES = {
   spark: { source: [416, 670, 96, 96], width: 26, foot: [0.5, 0.5] },
 } satisfies Record<string, Sprite>;
 
+/** The face in the marker: the middle and radius of its circle, as parts of the width of the picture. */
+export const MARKER_FACE = { x: 0.5, y: 0.508, radius: 0.302 };
+
 export type SpriteName = keyof typeof SPRITES;
 export const SPRITE_NAMES = Object.keys(SPRITES) as SpriteName[];

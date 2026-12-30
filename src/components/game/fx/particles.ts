@@ -2,7 +2,7 @@
 // flash that is gone in a fifth of a second, a ring that widens and thins, candy shards that fly
 // and fall, and small stars that outlive everything else.
 
-import { BOMB_FUSE_MS, SIZE, type Blast, type Pos, type Step } from '@/game/engine';
+import { BOMB_FUSE_MS, KINDS, type Blast, type Pos, type Step } from '@/game/engine';
 import { CLEAR_MS } from '@/game/timing';
 
 /** Regions of efeitos.webp: x, y, width, height. The first 30 are 6 shards for each candy kind. */
@@ -43,7 +43,7 @@ export const Mode = { Shard: 0, Expand: 1, Twinkle: 2, Steady: 3, Charge: 4 } as
 
 /** Particles are packed in flat arrays: they cross to the UI thread, and numbers are cheap. */
 export const STRIDE = 16;
-export const BEAM_STRIDE = 7;
+export const BEAM_STRIDE = 8;
 /** How long a beam takes to cross one cell. */
 export const BEAM_CELL_MS = 26;
 
@@ -91,6 +91,7 @@ export function createBatch(step: Step): Batch {
     );
     batch.end = Math.max(batch.end, p.delay + p.life);
   };
+  const [rows, cols] = [step.grid.length, step.grid[0].length];
   const solid = (p: Particle) => add(batch.solid, p);
   const light = (p: Particle) => add(batch.light, p);
 
@@ -107,7 +108,8 @@ export function createBatch(step: Step): Batch {
       const angle = turn + (i / count) * TAU + random(-0.35, 0.35);
       const v = random(...speed);
       solid({
-        sprite: kind * SHARDS_PER_KIND + Math.floor(Math.random() * SHARDS_PER_KIND),
+        // A colour bomb is made of all of them.
+        sprite: (kind < KINDS ? kind : i % KINDS) * SHARDS_PER_KIND + Math.floor(Math.random() * SHARDS_PER_KIND),
         delay: delay + random(0, 25),
         life: random(480, 760),
         x: at.x + Math.cos(angle) * 0.15,
@@ -151,7 +153,8 @@ export function createBatch(step: Step): Batch {
     const along = horizontal ? x : y;
     const across = horizontal ? y : x;
     const width = blast.radius * 2 + 1;
-    batch.beams.push(horizontal ? 1 : 0, along, across, width, blast.start, glowTint(blast.kind), paleTint(blast.kind));
+    const length = horizontal ? cols : rows;
+    batch.beams.push(horizontal ? 1 : 0, along, across, width, blast.start, glowTint(blast.kind), paleTint(blast.kind), length);
     batch.end = Math.max(batch.end, blast.start + BEAM_MS);
 
     light({ sprite: GLOW, delay: blast.start, life: 260, x, y, size: 2, endSize: 3 + width, mode: Mode.Expand, opacity: 1 / width });
@@ -161,7 +164,7 @@ export function createBatch(step: Step): Batch {
     const speed = 1000 / BEAM_CELL_MS;
     for (let lane = -blast.radius; lane <= blast.radius; lane++) {
       for (const direction of [-1, 1]) {
-        const distance = direction > 0 ? SIZE - along + 1 : along + 1;
+        const distance = direction > 0 ? length - along + 1 : along + 1;
         const comet = {
           delay: blast.start,
           life: (distance / speed) * 1000,
@@ -177,7 +180,7 @@ export function createBatch(step: Step): Batch {
       }
     }
     for (let i = 0; i < 12 * width; i++) {
-      const spot = random(0, SIZE);
+      const spot = random(0, length);
       const side = random(-width / 2, width / 2);
       const direction = spot < along ? -1 : 1;
       const v = direction * random(4, 11);
@@ -254,6 +257,30 @@ export function createBatch(step: Step): Batch {
     stars({ x, y }, 10 + blast.radius * 5, start + 60, reach * 0.75);
   };
 
+  /** Rings of every colour, and a ray of light to each candy it goes after. */
+  const colorBlast = (blast: Blast) => {
+    const x = blast.col + 0.5;
+    const y = blast.row + 0.5;
+    const { start } = blast;
+    light({ sprite: GLOW, delay: start, life: 420, x, y, size: 2, endSize: 6, mode: Mode.Expand });
+    light({ sprite: FLARE, delay: start, life: 620, x, y, size: 2, endSize: 6.5, mode: Mode.Expand, spin: 3 });
+    for (let kind = 0; kind <= KINDS; kind++) {
+      light({ sprite: RING, tint: glowTint(kind), delay: start + kind * 45, life: 480, x, y, size: 0.5, endSize: 6 + kind, mode: Mode.Expand });
+    }
+    for (const { row, col, kind, delay } of step.cleared) {
+      if (blast.radius === 0 && kind !== blast.kind) continue;
+      const [dx, dy] = [col + 0.5 - x, row + 0.5 - y];
+      const life = Math.max(delay - start, 60);
+      const ray = {
+        delay: start, life, x, y, vx: (dx / life) * 1000, vy: (dy / life) * 1000,
+        mode: Mode.Steady, rotation: Math.atan2(dy, dx),
+      };
+      light({ ...ray, sprite: STREAK, tint: paleTint(kind), size: 2.2 });
+      light({ ...ray, sprite: GLOW, tint: glowTint(kind), size: 1.3 });
+    }
+    stars({ x, y }, 14, start + 40, 2);
+  };
+
   if (step.combo) {
     const x = step.combo.col + 0.5;
     const y = step.combo.row + 0.5;
@@ -275,16 +302,23 @@ export function createBatch(step: Step): Batch {
     }
   }
 
-  step.blasts.forEach((blast) => (blast.type === 'bomb' ? bombBlast(blast) : lineBlast(blast)));
+  const play = { row: lineBlast, col: lineBlast, bomb: bombBlast, color: colorBlast };
+  step.blasts.forEach((blast) => play[blast.type](blast));
 
   // Many candies at once need fewer pieces and less light each: light adds up, and would hide the
   // colours behind plain white.
   const crowded = step.cleared.length > 16;
   const glare = step.blasts.length > 0 ? 0.4 : 1;
-  for (const { row, col, kind, special, delay, mergeTo } of step.cleared) {
+  for (const { row, col, kind, special, delay, mergeTo, collected } of step.cleared) {
     // The two candies of a combo turn into the giant one instead of breaking.
     if (step.combo && special && delay === 0) continue;
     const at = { x: col + 0.5, y: row + 0.5 };
+    if (collected) {
+      // It leaves in one piece: just a sparkle where it was.
+      light({ sprite: GLOW, tint: glowTint(kind), delay, life: 360, ...at, size: 1.2, endSize: 2.1, mode: Mode.Expand, opacity: glare });
+      stars(at, crowded ? 2 : 4, delay, 0.6);
+      continue;
+    }
     if (mergeTo) {
       trail(at, mergeTo, kind);
       continue;

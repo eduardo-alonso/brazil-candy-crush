@@ -18,7 +18,6 @@ import { StyleSheet, View } from 'react-native';
 import { useFrameCallback, useSharedValue, type FrameCallback } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
-import { SIZE } from '@/game/engine';
 import { GLOW } from '../palette';
 import {
   BEAM_CELL_MS,
@@ -166,11 +165,12 @@ function drawBeams(
     const start = data[i + 4];
     const glow = beamPaints[data[i + 5]];
     const pale = beamPaints[data[i + 6]];
+    const length = data[i + 7];
     const age = time - start;
     if (age < 0 || age >= BEAM_MS) continue;
     const reach = age / BEAM_CELL_MS + 0.5;
     const from = Math.max(0, along - reach);
-    const to = Math.min(SIZE, along + reach);
+    const to = Math.min(length, along + reach);
     const fade = Math.max(0, (age - BEAM_HOLD_MS) / (BEAM_MS - BEAM_HOLD_MS));
     const flicker = 1 + 0.05 * Math.sin(age / 17);
     const opacity = 1 - fade * fade;
@@ -204,7 +204,7 @@ function drawBeams(
   }
 }
 
-export function FxCanvas({ event, cell, span }: FxProps) {
+export function FxCanvas({ event, cell, width, height }: FxProps) {
   const image = useImage(require('@/assets/images/game/efeitos.webp'));
   const picture = useSharedValue(useMemo(() => createPicture(() => {}), []));
   const batches = useSharedValue<Batch[]>([]);
@@ -300,11 +300,10 @@ export function FxCanvas({ event, cell, span }: FxProps) {
     frame.setActive(true);
   }, [event, batches, scratch, frame]);
 
-  const size = span + cell * MARGIN * 2;
   return (
     <View pointerEvents="none" style={[styles.layer, { left: -cell * MARGIN, top: -cell * MARGIN }]}>
       {/* On web, Canvas hands its style straight to a <div>: it has to be a plain object. */}
-      <Canvas style={{ width: size, height: size }}>
+      <Canvas style={{ width: width + cell * MARGIN * 2, height: height + cell * MARGIN * 2 }}>
         <Picture picture={picture} />
       </Canvas>
     </View>

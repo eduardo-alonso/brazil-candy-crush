@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -23,6 +23,8 @@ type Props = {
   disabled?: boolean;
   /** Only for buttons that turn something on and off. */
   checked?: boolean;
+  /** Drawn over the icon. */
+  children?: ReactNode;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -36,6 +38,7 @@ export function RoundButton({
   dimmed,
   disabled,
   checked,
+  children,
   style,
 }: Props) {
   const press = useSharedValue(0);
@@ -71,6 +74,7 @@ export function RoundButton({
         <Animated.View
           style={[{ width: size * 0.74, height: size * 0.74, opacity: dimmed ? 0.35 : 1 }, iconStyle]}>
           <Image source={icon} style={StyleSheet.absoluteFill} contentFit="contain" />
+          {children}
         </Animated.View>
       </Animated.View>
     </Pressable>

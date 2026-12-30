@@ -1,5 +1,6 @@
 import {
   Canvas,
+  ClipOp,
   createPicture,
   Fill,
   FilterMode,
@@ -17,15 +18,16 @@ import {
   type SkImage,
   type SkPaint,
   type SkRect,
+  type SkRRect,
 } from '@shopify/react-native-skia';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useDerivedValue, useFrameCallback, useSharedValue } from 'react-native-reanimated';
 
 import { LAST_LEVEL } from '@/game/levels';
 import { GROUND } from './ground';
 import { HOP_AT, HOP_MS, OPEN_AT, STAR_MS, STARS_AT, type Journey } from './journey';
 import type { MapProps } from './map-props';
-import { SPRITE_NAMES, SPRITES, type SpriteName } from './sprites';
+import { MARKER_FACE, SPRITE_NAMES, SPRITES, type SpriteName } from './sprites';
 import { STATES } from './states';
 import {
   aheadOf,
@@ -59,8 +61,11 @@ const TWINKLES = 8;
 const TWINKLE_MS = 2100;
 
 type Piece = { source: SkRect; target: SkRect };
+/** The photo of the player over the face of the marker. */
+type Face = Piece & { photo: SkImage; circle: SkRRect };
 type Kit = {
   sheet: SkImage;
+  face: Face | null;
   pieces: Record<SpriteName, Piece>;
   font: SkFont;
   /** Width of each digit, at the size of the font. */
@@ -78,7 +83,26 @@ const NUMBER_COLORS = {
   current: ['#FFFFFF', '#7C0618'],
 } as const;
 
-function createKit(sheet: SkImage, font: SkFont): Kit {
+function createFace(photo: SkImage): Face {
+  const { width, foot, source } = SPRITES.marker;
+  const radius = MARKER_FACE.radius * width;
+  const target = Skia.XYWHRect(
+    (MARKER_FACE.x - foot[0]) * width - radius,
+    MARKER_FACE.y * width - (foot[1] * width * source[3]) / source[2] - radius,
+    radius * 2,
+    radius * 2,
+  );
+  // The middle of the photo, if it is not a square.
+  const side = Math.min(photo.width(), photo.height());
+  return {
+    photo,
+    source: Skia.XYWHRect((photo.width() - side) / 2, (photo.height() - side) / 2, side, side),
+    target,
+    circle: Skia.RRectXY(target, radius, radius),
+  };
+}
+
+function createKit(sheet: SkImage, font: SkFont, photo: SkImage | null): Kit {
   const pieces = {} as Kit['pieces'];
   for (const name of SPRITE_NAMES) {
     const { source, width, foot } = SPRITES[name];
@@ -102,6 +126,7 @@ function createKit(sheet: SkImage, font: SkFont): Kit {
   const number = ([fill, line]: readonly [string, string]) => ({ fill: paint(fill), line: paint(line, 7) });
   return {
     sheet,
+    face: photo && createFace(photo),
     pieces,
     font,
     digits: font.getGlyphWidths(font.getGlyphIDs('0123456789')),
@@ -299,6 +324,11 @@ function drawMarker(
   canvas.translate(0, -44 - height);
   canvas.scale(1 / Math.sqrt(stretch), stretch);
   place(canvas, kit, 'marker');
+  if (kit.face) {
+    const { photo, source, target, circle } = kit.face;
+    canvas.clipRRect(circle, ClipOp.Intersect, true);
+    canvas.drawImageRectOptions(photo, source, target, FilterMode.Linear, MipmapMode.Linear, kit.picture);
+  }
   canvas.restore();
 }
 
@@ -385,19 +415,38 @@ function landsFrom(camera: number) {
   };
 }
 
-export function MapCanvas({ view, camera, pressed, journey, party, active, onReady }: MapProps) {
+/** The photo once it loads. Without internet it stays null, and so does the monster on the marker. */
+function usePhoto(address: string | null) {
+  const [loaded, setLoaded] = useState<{ address: string; image: SkImage | null } | null>(null);
+  useEffect(() => {
+    if (!address) return;
+    let wanted = true;
+    Skia.Data.fromURI(address)
+      .then((data) => {
+        if (wanted) setLoaded({ address, image: Skia.Image.MakeImageFromEncoded(data) });
+      })
+      .catch(() => {});
+    return () => {
+      wanted = false;
+    };
+  }, [address]);
+  return loaded?.address === address ? loaded.image : null;
+}
+
+export function MapCanvas({ view, camera, pressed, journey, party, photo, active, onReady }: MapProps) {
   const sheet = useImage(require('@/assets/images/map/pecas.webp'));
   const sky = useImage(require('@/assets/images/map/ceu.webp'));
   const grass = useImage(require('@/assets/images/map/chao-grama.webp'));
   const stone = useImage(require('@/assets/images/map/chao-pedra.webp'));
   const mosaic = useImage(require('@/assets/images/map/chao-calcada.webp'));
+  const face = usePhoto(photo);
   const font = useFont(
     require('@expo-google-fonts/shrikhand/400Regular/Shrikhand_400Regular.ttf'),
     FONT_SIZE,
   );
   const kit = useMemo(
-    () => (sheet && font ? createKit(sheet, font) : null),
-    [sheet, font],
+    () => (sheet && font ? createKit(sheet, font, face) : null),
+    [sheet, font, face],
   );
   const ready = kit !== null && !!sky && !!grass && !!stone && !!mosaic;
 

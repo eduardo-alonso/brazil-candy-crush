@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -11,15 +11,17 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { useAccount } from '@/account/account';
 import { LAST_LEVEL, LEVELS_PER_STATE } from '@/game/levels';
 import { MAX_LIVES, usePurse } from '@/game/purse';
-import { getHintsOn, saveHintsOn } from '@/game/settings';
+import { useTexts } from '@/i18n';
 import { PanelNumber } from '../game/top-panel';
-import { RoundButton } from '../round-button';
 
 // All in pixels of barra-jogador.webp.
 const WIDTH = 1430;
 const HEIGHT = 366;
+/** Inside the frame of the monster. */
+const PHOTO = { left: 67, top: 38, width: 258, height: 206, radius: 36 };
 const TRACK = { left: 150, top: 266, width: 227, height: 54 };
 const BADGE = { left: 4, top: 210, width: 156, height: 154 };
 const HEART = { left: 415, top: 4, width: 200, height: 192 };
@@ -54,6 +56,8 @@ type BarProps = {
 
 /** The player at the top of the map: the state of the trip and how much of it is done, lives and coins. */
 export function PlayerBar({ won: wins, width, shown, live }: BarProps) {
+  const texts = useTexts();
+  const photo = useAccount()?.photo;
   const { lives, coins, wait } = useHeld(usePurse(live), live);
   const won = useHeld(wins, live);
   const unit = width / WIDTH;
@@ -80,9 +84,31 @@ export function PlayerBar({ won: wins, width, shown, live }: BarProps) {
     <Animated.View
       pointerEvents="none"
       accessible
-      accessibilityLabel={`Estado ${state}, ${done ? LEVELS_PER_STATE : won % LEVELS_PER_STATE} de ${LEVELS_PER_STATE} fases, ${lives} vidas, ${coins} moedas`}
+      accessibilityLabel={texts.player(
+        state,
+        done ? LEVELS_PER_STATE : won % LEVELS_PER_STATE,
+        LEVELS_PER_STATE,
+        lives,
+        coins,
+      )}
       style={[{ width, height: HEIGHT * unit }, slide]}>
       <Image source={require('@/assets/images/map/barra-jogador.webp')} style={StyleSheet.absoluteFill} />
+      {photo && (
+        // Until it loads, or without internet, the monster stays.
+        <Image
+          source={photo}
+          style={{
+            position: 'absolute',
+            left: PHOTO.left * unit,
+            top: PHOTO.top * unit,
+            width: PHOTO.width * unit,
+            height: PHOTO.height * unit,
+            borderTopLeftRadius: PHOTO.radius * unit,
+            borderTopRightRadius: PHOTO.radius * unit,
+          }}
+          contentFit="cover"
+        />
+      )}
       <View
         style={[
           styles.track,
@@ -132,7 +158,7 @@ export function PlayerBar({ won: wins, width, shown, live }: BarProps) {
         />
       </Beat>
       <PanelNumber
-        value={lives === MAX_LIVES ? 'Full' : clock(wait)}
+        value={lives === MAX_LIVES ? texts.livesFull : clock(wait)}
         box={[618, 42, 264, 122]}
         size={lives === MAX_LIVES ? 76 : 62}
         unit={unit}
@@ -185,141 +211,6 @@ function Beat({ of, box, unit, children }: BeatProps) {
   );
 }
 
-// In pixels of canto.webp, which has a border of a few empty ones.
-const CORNER = { width: 238, height: 248, left: 2, bottom: 4 };
-const COG = { left: 14, top: 80, size: 148 };
-
-type CornerProps = { size: number; /** Space the phone keeps for itself below. */ inset: number; onHome: () => void };
-
-/** The gear in the corner, with its little menu. */
-export function CornerMenu({ size, inset, onHome }: CornerProps) {
-  const [open, setOpen] = useState(false);
-  const unit = size / CORNER.width;
-  const height = CORNER.height * unit;
-  const button = size * 0.66;
-  const padding = size * 0.08;
-  const menuHeight = button * 2 + padding * 3;
-
-  const turn = useSharedValue(0);
-  const press = useSharedValue(0);
-  useEffect(() => {
-    turn.set(withSpring(open ? 1 : 0, { mass: 1, damping: 10, stiffness: 120 }));
-  }, [open, turn]);
-  const cog = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${turn.get() * 120}deg` }, { scale: 1 + press.get() * 0.12 }],
-  }));
-
-  return (
-    <>
-      {open && (
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={() => setOpen(false)}
-          accessibilityLabel="Fechar as opções"
-        />
-      )}
-      {/* Tall enough for the menu too: Android ignores touches outside the parent. */}
-      <View
-        pointerEvents="box-none"
-        style={[styles.corner, { width: size, height: height + inset + menuHeight + padding * 2 }]}>
-        {open && (
-          <Menu
-            button={button}
-            padding={padding}
-            bottom={height + inset + padding}
-            height={menuHeight}
-            onHome={() => {
-              setOpen(false);
-              onHome();
-            }}
-          />
-        )}
-        <Pressable
-          onPress={() => setOpen(!open)}
-          onPressIn={() => press.set(withTiming(1, { duration: 70 }))}
-          onPressOut={() => press.set(withSpring(0, { damping: 8, stiffness: 260 }))}
-          accessibilityRole="button"
-          accessibilityLabel="Opções"
-          accessibilityState={{ expanded: open }}
-          style={[styles.corner, { width: size, height: height + inset }]}>
-          {inset > 0 && (
-            <View
-              style={[
-                styles.foot,
-                { width: (CORNER.width - CORNER.left * 2 - 2) * unit, height: inset + CORNER.bottom * unit + 1 },
-              ]}
-            />
-          )}
-          <Image
-            source={require('@/assets/images/map/canto.webp')}
-            style={{
-              position: 'absolute',
-              left: -CORNER.left * unit,
-              bottom: inset - CORNER.bottom * unit,
-              width: size,
-              height,
-            }}
-          />
-          <Animated.View
-            style={[
-              {
-                position: 'absolute',
-                left: (COG.left - CORNER.left) * unit,
-                top: (COG.top + CORNER.bottom) * unit,
-                width: COG.size * unit,
-                height: COG.size * unit,
-              },
-              cog,
-            ]}>
-            <Image
-              source={require('@/assets/images/map/canto-engrenagem.webp')}
-              style={StyleSheet.absoluteFill}
-            />
-          </Animated.View>
-        </Pressable>
-      </View>
-    </>
-  );
-}
-
-type MenuProps = { button: number; padding: number; bottom: number; height: number; onHome: () => void };
-
-function Menu({ button, padding, bottom, height, onHome }: MenuProps) {
-  const [hintsOn, setHintsOn] = useState(getHintsOn);
-  const grow = useSharedValue(0);
-  useEffect(() => {
-    grow.set(withSpring(1, { mass: 1, damping: 15, stiffness: 230 }));
-  }, [grow]);
-  const pop = useAnimatedStyle(() => ({ transform: [{ scale: grow.get() }] }));
-
-  return (
-    <Animated.View
-      style={[
-        styles.menu,
-        { left: padding, bottom, width: button + padding * 2, height, borderRadius: button, padding },
-        pop,
-      ]}>
-      <RoundButton
-        icon={require('@/assets/images/map/icone-casa.webp')}
-        label="Tela inicial"
-        size={button}
-        onPress={onHome}
-      />
-      <RoundButton
-        icon={require('@/assets/images/game/icone-dica.webp')}
-        label="Mostrar dicas"
-        size={button}
-        dimmed={!hintsOn}
-        checked={hintsOn}
-        onPress={() => {
-          setHintsOn(!hintsOn);
-          saveHintsOn(!hintsOn);
-        }}
-      />
-    </Animated.View>
-  );
-}
-
 const styles = StyleSheet.create({
   track: {
     position: 'absolute',
@@ -336,25 +227,5 @@ const styles = StyleSheet.create({
   },
   pill: {
     color: '#5E0418',
-  },
-  corner: {
-    position: 'absolute',
-    left: 0,
-    bottom: 0,
-  },
-  foot: {
-    position: 'absolute',
-    left: 0,
-    bottom: 0,
-    backgroundColor: '#D00008',
-  },
-  menu: {
-    position: 'absolute',
-    justifyContent: 'space-between',
-    transformOrigin: 'bottom',
-    backgroundColor: '#DE2438',
-    borderWidth: 1,
-    borderColor: '#F7707C',
-    boxShadow: '0 2px 5px rgba(90, 0, 20, 0.45)',
   },
 });

@@ -11,8 +11,9 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { getLevel, STARS, type Progress } from '@/game/levels';
+import { useTexts } from '@/i18n';
 import { CANDY_IMAGES } from './candy';
-import { NUMBER_FONT } from './palette';
+import { GAME_FONT } from './palette';
 
 // All in pixels of painel-topo.webp.
 const WIDTH = 1200;
@@ -20,12 +21,35 @@ const TOP_PANEL_RATIO = WIDTH / 230;
 const BAR = { left: 35, top: 97, width: 407, height: 59 };
 const STAR = { top: 30, size: 68, centers: [166, 306, 410] };
 const LOW_MOVES = 5;
+const MOVES: [number, number, number, number] = [500, 66, 204, 100];
+const GOAL = { left: 815, top: 48, size: 120 };
 
-type Props = { progress: Progress; width: number; style: StyleProp<ViewStyle> };
+/** Where things that fly to and from the panel meet it, from its top left corner. */
+export function panelSpots(width: number) {
+  const unit = width / WIDTH;
+  return {
+    moves: { x: (MOVES[0] + MOVES[2] / 2) * unit, y: (MOVES[1] + MOVES[3] / 2) * unit },
+    goal: {
+      x: (GOAL.left + GOAL.size / 2) * unit,
+      y: (GOAL.top + GOAL.size / 2) * unit,
+      size: GOAL.size * unit,
+    },
+  };
+}
+
+type Props = {
+  progress: Progress;
+  /** Candies that already count for the goal, but are still on their way to the panel. */
+  arriving: number;
+  width: number;
+  style: StyleProp<ViewStyle>;
+};
 
 /** Score and stars on the left, level and moves in the middle, goal on the right. */
-export function TopPanel({ progress, width, style }: Props) {
-  const { level, moves, left, score } = progress;
+export function TopPanel({ progress, arriving, width, style }: Props) {
+  const texts = useTexts();
+  const { level, moves, score } = progress;
+  const left = progress.left + arriving;
   const { goal, fullScore } = getLevel(level);
   const unit = width / WIDTH;
   const filled = Math.min(score / fullScore, 1);
@@ -34,7 +58,7 @@ export function TopPanel({ progress, width, style }: Props) {
     <View
       style={[{ width, aspectRatio: TOP_PANEL_RATIO }, style]}
       accessible
-      accessibilityLabel={`Fase ${level}, ${moves} jogadas, ${score} pontos, faltam ${left} doces`}>
+      accessibilityLabel={texts.progress(level, moves, score, left)}>
       <Image source={require('@/assets/images/game/painel-topo.webp')} style={StyleSheet.absoluteFill} />
 
       <ScoreBar filled={filled} unit={unit} />
@@ -52,7 +76,7 @@ export function TopPanel({ progress, width, style }: Props) {
       <PanelNumber value={level} box={[520, 8, 164, 42]} size={42} unit={unit} style={styles.engraved} />
       <PanelNumber
         value={moves}
-        box={[500, 66, 204, 100]}
+        box={MOVES}
         size={84}
         unit={unit}
         style={styles.moves}
@@ -63,10 +87,10 @@ export function TopPanel({ progress, width, style }: Props) {
         source={CANDY_IMAGES[goal.kind].plain}
         style={{
           position: 'absolute',
-          left: 815 * unit,
-          top: 48 * unit,
-          width: 120 * unit,
-          height: 120 * unit,
+          left: GOAL.left * unit,
+          top: GOAL.top * unit,
+          width: GOAL.size * unit,
+          height: GOAL.size * unit,
         }}
         contentFit="contain"
       />
@@ -177,7 +201,7 @@ const styles = StyleSheet.create({
   },
   digits: {
     // The slanted digits lean out of their box: the padding set above keeps them whole.
-    fontFamily: NUMBER_FONT,
+    fontFamily: GAME_FONT,
     includeFontPadding: false,
     textAlign: 'center',
   },

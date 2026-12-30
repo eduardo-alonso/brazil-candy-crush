@@ -11,14 +11,14 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { TITLE_FONT } from '../game/palette';
+import { GAME_FONT } from '../game/palette';
 
 // All in pixels of placa-estado.webp.
 const WIDTH = 644;
 const HEIGHT = 248;
 const TEXT = { left: 160, top: 74, width: 440, height: 142 };
 /** Width of a capital letter of the font, next to its size. */
-const LETTER = 0.67;
+const LETTER = 0.76;
 /** Longer names take two lines. */
 const ONE_LINE = 12;
 const STAY_MS = 2600;
@@ -86,7 +86,7 @@ export function StateBanner({ name, width }: { name: string; width: number }) {
             key={line}
             allowFontScaling={false}
             numberOfLines={1}
-            style={[styles.name, { fontSize: size, lineHeight: size * 1.08 }]}>
+            style={[styles.name, { fontSize: size, lineHeight: size * 1.15, paddingHorizontal: size * 0.2 }]}>
             {line}
           </Text>
         ))}
@@ -102,7 +102,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   name: {
-    fontFamily: TITLE_FONT,
+    fontFamily: GAME_FONT,
     includeFontPadding: false,
     color: '#870A14',
   },

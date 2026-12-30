@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -17,15 +18,20 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { useAccount } from '@/account/account';
 import { getStars, nextLevel, takeLoss, takeWin, useStars } from '@/game/saved-progress';
+import { useTexts } from '@/i18n';
 import { travel, useBackButton, useScreenReady, whenSeen } from '../curtain/travel';
 import { Preload, PreloadGame } from '../game/preload';
 import { RoundButton } from '../round-button';
 import { CoinRain } from './coin-rain';
+import { Footer, FOOTER_HEIGHT, FOOTER_IMAGES, FOOTER_RADIUS } from './footer';
 import { HOP_AT, HOP_MS, PARTY_MS, type Journey } from './journey';
 import { LEVEL_PANEL_IMAGES, LEVEL_PANEL_RATIO, LevelPanel } from './level-panel';
-import { CornerMenu, coinSpot, PLAYER_BAR_RATIO, PlayerBar } from './map-hud';
+import { coinSpot, PLAYER_BAR_RATIO, PlayerBar } from './map-hud';
 import { MapLayer } from './map-layer';
+import { SettingsPanel, SETTINGS_RATIO } from './settings-panel';
+import { MARKER_FACE } from './sprites';
 import { StateBanner } from './state-banner';
 import { STATES } from './states';
 import { cameraFor, cameraLimits, createView, levelUnder, regionInView } from './world';
@@ -35,13 +41,15 @@ const SLOWEST_SCALE = 0.62;
 /** Further than this from the current level, a button to go back to it shows up. */
 const AWAY = 420;
 const MARGIN = 12;
+/** Width over height of marcador.webp. */
+const MARKER_RATIO = 180 / 226;
 const MAX_BAR_WIDTH = 480;
 /** The curtain has to be out of the way before the celebration starts. */
 const CURTAIN_MS = 350;
 /** After a loss, the heart beats before the level is offered again. */
 const LOSS_MS = 1300;
 
-const IMAGES = [...LEVEL_PANEL_IMAGES, require('@/assets/images/map/placa-estado.webp')];
+const IMAGES = [...LEVEL_PANEL_IMAGES, ...FOOTER_IMAGES, require('@/assets/images/map/placa-estado.webp')];
 
 const goHome = () => travel(() => (router.canGoBack() ? router.back() : router.replace('/')));
 
@@ -57,7 +65,10 @@ type Props = { width: number; height: number };
 /** The path of levels. It scrolls up towards the next ones. */
 export function LevelMap({ width, height }: Props) {
   const insets = useSafeAreaInsets();
-  const view = useMemo(() => createView(width, height), [width, height]);
+  /** The map ends behind the round corners of the footer. */
+  const mapHeight = height - FOOTER_HEIGHT - insets.bottom + FOOTER_RADIUS;
+  const view = useMemo(() => createView(width, mapHeight), [width, mapHeight]);
+  const photo = useAccount()?.photo ?? null;
   const stars = useStars();
   const current = nextLevel(stars);
   const [from, to] = cameraLimits(view);
@@ -72,6 +83,7 @@ export function LevelMap({ width, height }: Props) {
   const arriving = useSharedValue(true);
 
   const [open, setOpen] = useState<number | null>(null);
+  const [settings, setSettings] = useState(false);
   const [away, setAway] = useState(false);
   const [ready, setReady] = useState(false);
   const [seen, setSeen] = useState(false);
@@ -239,6 +251,14 @@ export function LevelMap({ width, height }: Props) {
   });
   const gesture = useCompetingGestures(pan, tap);
 
+  const goToCurrent = () => {
+    // The celebration moves the map by itself.
+    if (party.get() >= 0) return;
+    camera.set(
+      withTiming(cameraFor(view, current), { duration: 800, easing: Easing.inOut(Easing.cubic) }),
+    );
+  };
+
   const fade = useAnimatedStyle(() => ({ opacity: shown.get() }));
   const buttonSize = Math.min(60 * view.unit, 76);
   const barWidth = Math.min(width - MARGIN, MAX_BAR_WIDTH);
@@ -255,6 +275,7 @@ export function LevelMap({ width, height }: Props) {
             pressed={pressed}
             journey={journey}
             party={party}
+            photo={photo}
             active={focused}
             onReady={onReady}
           />
@@ -279,20 +300,22 @@ export function LevelMap({ width, height }: Props) {
         </View>
       )}
       <View
-        style={[styles.over, { right: insets.right + MARGIN, bottom: insets.bottom + MARGIN }]}
+        style={[styles.over, { right: insets.right + MARGIN, bottom: FOOTER_HEIGHT + insets.bottom + MARGIN }]}
         pointerEvents="box-none">
         <GoToCurrent
           shown={away}
           size={buttonSize * 1.1}
-          onPress={() =>
-            camera.set(
-              withTiming(cameraFor(view, current), { duration: 800, easing: Easing.inOut(Easing.cubic) }),
-            )
-          }
+          photo={photo}
+          onPress={goToCurrent}
         />
       </View>
 
-      <CornerMenu size={buttonSize * 1.45} inset={insets.bottom} onHome={goHome} />
+      <Footer
+        width={width}
+        inset={insets.bottom}
+        onSettings={() => setSettings(true)}
+        onMap={goToCurrent}
+      />
 
       {rain && (
         <CoinRain
@@ -306,26 +329,40 @@ export function LevelMap({ width, height }: Props) {
         <LevelPanel
           key={open}
           level={open}
-          stars={stars[open - 1] ?? 0}
           width={Math.min(width * 0.95, height * 0.8 * LEVEL_PANEL_RATIO, 480)}
           drop={height}
-          onPlay={(powers) =>
+          onPlay={(boosters) =>
             travel(() => {
               setOpen(null);
               router.push({
                 pathname: '/game',
-                params: { level: String(open), powers: powers.join(',') },
+                params: { level: String(open), boosters: boosters.join(',') },
               });
             })
           }
           onClose={() => setOpen(null)}
         />
       )}
+
+      {settings && (
+        <SettingsPanel
+          width={Math.min(width * 0.95, height * 0.8 * SETTINGS_RATIO, 480)}
+          drop={height}
+          onHome={() => {
+            setSettings(false);
+            goHome();
+          }}
+          onClose={() => setSettings(false)}
+        />
+      )}
     </>
   );
 }
 
-function GoToCurrent({ shown, size, onPress }: { shown: boolean; size: number; onPress: () => void }) {
+type GoToCurrentProps = { shown: boolean; size: number; photo: string | null; onPress: () => void };
+
+function GoToCurrent({ shown, size, photo, onPress }: GoToCurrentProps) {
+  const { goToCurrent } = useTexts();
   const scale = useSharedValue(0);
   useEffect(() => {
     scale.set(shown ? withSpring(1, { damping: 11, stiffness: 190 }) : withTiming(0, { duration: 140 }));
@@ -335,15 +372,32 @@ function GoToCurrent({ shown, size, onPress }: { shown: boolean; size: number; o
     <Animated.View style={pop} pointerEvents={shown ? 'auto' : 'none'} aria-hidden={!shown}>
       <RoundButton
         icon={require('@/assets/images/map/marcador.webp')}
-        label="Ir para a fase atual"
+        label={goToCurrent}
         size={size}
-        onPress={onPress}
-      />
+        onPress={onPress}>
+        {photo && <Image source={photo} style={[styles.face, faceIn(size * 0.74)]} contentFit="cover" />}
+      </RoundButton>
     </Animated.View>
   );
 }
 
+/** Where the face of marcador.webp is, in a square this big. */
+function faceIn(size: number) {
+  const width = size * MARKER_RATIO;
+  const radius = MARKER_FACE.radius * width;
+  return {
+    left: size / 2 - radius,
+    top: MARKER_FACE.y * width - radius,
+    width: radius * 2,
+    height: radius * 2,
+    borderRadius: radius,
+  };
+}
+
 const styles = StyleSheet.create({
+  face: {
+    position: 'absolute',
+  },
   map: {
     // On web, the browser must leave the drag to the map.
     userSelect: 'none',

@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
   GestureDetector,
@@ -16,29 +16,37 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { SIZE, type Blast, type Pos } from '@/game/engine';
+import { type Blast, type Pos } from '@/game/engine';
+import type { Shape } from '@/game/boards';
 import type { useGame } from '@/game/use-game';
-import { Candy, CANDY_IMAGES } from './candy';
+import { BoardTiles } from './board-tiles';
+import { Candy, CANDY_IMAGES, COLOR_BOMB } from './candy';
 import { FxLayer } from './fx/fx-layer';
 import { GiantCandy } from './giant-candy';
 
-// In tabuleiro.webp (1254px wide) the grid starts at 27px and spans 1200px.
-const GRID_INSET = 27 / 1254;
-const GRID_SPAN = 1200 / 1254;
+/** Small boards get bigger candies, but not bigger than on a board with this many. */
+const FEWEST = 7;
+
+/** Where the board goes in a square of this size, in points. */
+export function boardFrame(shape: Shape, size: number) {
+  const [rows, cols] = [shape.length, shape[0].length];
+  const cell = Math.floor(size / Math.max(rows, cols, FEWEST));
+  const [width, height] = [cell * cols, cell * rows];
+  return { cell, width, height, left: (size - width) / 2, top: (size - height) / 2 };
+}
 
 const isAt = (pos: Pos | null | undefined, row: number, col: number) =>
   pos?.row === row && pos.col === col;
 
 export function Board({ game, size }: { game: ReturnType<typeof useGame>; size: number }) {
-  const { pieces, event, selected, hint, swipe, tap } = game;
-  const span = size * GRID_SPAN;
-  const cell = span / SIZE;
-  const gridFrame = { left: size * GRID_INSET, top: size * GRID_INSET, width: span, height: span };
+  const { shape, pieces, event, selected, hint, swipe, tap } = game;
+  const { cell, ...gridFrame } = boardFrame(shape, size);
+  const columns = useMemo(() => shape[0].map((_, col) => shape.map((line) => line[col])), [shape]);
 
   const dragged = useRef<Pos | null>(null);
   const cellAt = (x: number, y: number): Pos => {
-    const clamp = (value: number) => Math.min(Math.max(Math.floor(value / cell), 0), SIZE - 1);
-    return { row: clamp(y), col: clamp(x) };
+    const clamp = (value: number, count: number) => Math.min(Math.max(Math.floor(value / cell), 0), count - 1);
+    return { row: clamp(y, shape.length), col: clamp(x, shape[0].length) };
   };
 
   const pan = usePanGesture({
@@ -70,7 +78,7 @@ export function Board({ game, size }: { game: ReturnType<typeof useGame>; size: 
   const kickY = useSharedValue(0);
   useEffect(() => {
     if (!event || event.step.blasts.length === 0) return;
-    const power = (blast: Blast) => (blast.type === 'bomb' ? 7 : 4) + blast.radius * 3;
+    const power = (blast: Blast) => (blast.type === 'row' || blast.type === 'col' ? 4 : 7) + blast.radius * 3;
     const strongest = event.step.blasts.reduce((a, b) => (power(b) > power(a) ? b : a));
     const together = event.step.blasts.filter((blast) => blast.start === strongest.start);
     kickX.set(together.some((blast) => blast.type !== 'col') ? power(strongest) : 0);
@@ -97,10 +105,13 @@ export function Board({ game, size }: { game: ReturnType<typeof useGame>; size: 
 
   return (
     <Animated.View style={[{ width: size, height: size }, shakeStyle]}>
-      <Image source={require('@/assets/images/game/tabuleiro.webp')} style={StyleSheet.absoluteFill} />
+      <View style={[styles.effects, gridFrame]} pointerEvents="none">
+        <BoardTiles shape={shape} cell={cell} />
+      </View>
 
       {/* Decodes the special candies ahead of time, so they never pop in blank. */}
       <View style={styles.preload} pointerEvents="none">
+        <Image source={COLOR_BOMB} style={styles.preloadImage} />
         {CANDY_IMAGES.flatMap((set, kind) =>
           Object.entries(set).map(([name, source]) => (
             <Image key={`${kind}-${name}`} source={source} style={styles.preloadImage} />
@@ -123,6 +134,7 @@ export function Board({ game, size }: { game: ReturnType<typeof useGame>; size: 
               key={piece.id}
               piece={piece}
               cell={cell}
+              column={columns[piece.col]}
               selected={isAt(selected, piece.row, piece.col)}
               hinted={isAt(hint?.from, piece.row, piece.col) || isAt(hint?.to, piece.row, piece.col)}
             />
@@ -132,7 +144,7 @@ export function Board({ game, size }: { game: ReturnType<typeof useGame>; size: 
 
       <View style={[styles.effects, gridFrame]} pointerEvents="none">
         {event?.step.combo && <GiantCandy key={event.id} combo={event.step.combo} cell={cell} />}
-        <FxLayer event={event} cell={cell} span={span} />
+        <FxLayer event={event} cell={cell} width={gridFrame.width} height={gridFrame.height} />
       </View>
     </Animated.View>
   );

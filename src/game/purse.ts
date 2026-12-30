@@ -10,11 +10,10 @@ const KEY = 'bolsa';
 export const MAX_LIVES = 5;
 /** Time for one life to come back. */
 const LIFE_MS = 30 * 60 * 1000;
-/** Coins of a new player, and what each finished state brings. */
-const FIRST_COINS = 50;
+/** Players used to start with this many. Nobody does anymore: coins only come from finished states. */
+const OLD_GIFT = 50;
+/** What each finished state brings. */
 export const STATE_COINS = 10;
-/** Coins that one more of a power costs. */
-export const POWER_PRICE = 5;
 
 export type Purse = {
   lives: number;
@@ -28,9 +27,11 @@ type Saved = {
   coins: number;
   /** When the life on its way started to come back. */
   since: number | null;
+  /** The old gift is not in `coins`. */
+  noGift: true;
 };
 
-const NEW: Purse = { lives: MAX_LIVES, coins: FIRST_COINS, wait: 0 };
+const NEW: Purse = { lives: MAX_LIVES, coins: 0, wait: 0 };
 
 let saved: Saved | null = null;
 /** What the screens see. A new object only when something in it changes. */
@@ -42,15 +43,17 @@ const whole = (value: unknown, most: number) =>
 
 function load(): Saved {
   // Who had already finished states before there were coins gets theirs too.
-  const coins = FIRST_COINS + Math.floor(getStars().length / LEVELS_PER_STATE) * STATE_COINS;
-  const fresh = { lives: MAX_LIVES, coins, since: null };
+  const coins = Math.floor(getStars().length / LEVELS_PER_STATE) * STATE_COINS;
+  const fresh: Saved = { lives: MAX_LIVES, coins, since: null, noGift: true };
   try {
     const found = JSON.parse(globalThis.localStorage.getItem(KEY) ?? 'null');
     if (!found) return fresh;
+    const kept = whole(found.coins, Number.MAX_SAFE_INTEGER) ?? coins;
     return {
       lives: whole(found.lives, MAX_LIVES) ?? MAX_LIVES,
-      coins: whole(found.coins, Number.MAX_SAFE_INTEGER) ?? coins,
+      coins: found.noGift ? kept : Math.max(kept - OLD_GIFT, 0),
       since: whole(found.since, Number.MAX_SAFE_INTEGER),
+      noGift: true,
     };
   } catch {
     return fresh;
@@ -58,14 +61,14 @@ function load(): Saved {
 }
 
 /** Gives back the lives whose time has come. */
-function settle({ lives, coins, since }: Saved): Saved {
-  if (lives >= MAX_LIVES) return { lives: MAX_LIVES, coins, since: null };
+function settle({ lives, coins, since, noGift }: Saved): Saved {
+  if (lives >= MAX_LIVES) return { lives: MAX_LIVES, coins, since: null, noGift };
   const now = Date.now();
   // A clock set back must not make the wait longer.
   const start = since === null ? now : Math.min(since, now);
   const back = Math.floor((now - start) / LIFE_MS);
-  if (lives + back >= MAX_LIVES) return { lives: MAX_LIVES, coins, since: null };
-  return { lives: lives + back, coins, since: start + back * LIFE_MS };
+  if (lives + back >= MAX_LIVES) return { lives: MAX_LIVES, coins, since: null, noGift };
+  return { lives: lives + back, coins, since: start + back * LIFE_MS, noGift };
 }
 
 function write(next: Saved) {
@@ -93,14 +96,13 @@ export function getPurse() {
   return purse;
 }
 
-/** The first move of a level takes a life, and pays for the powers taken into it. */
-export function startAttempt(powers: number) {
+/** The first move of a level takes a life. */
+export function startAttempt() {
   const now = current();
   write(
     settle({
       ...now,
       lives: Math.max(now.lives - 1, 0),
-      coins: Math.max(now.coins - powers * POWER_PRICE, 0),
       since: now.since ?? Date.now(),
     }),
   );

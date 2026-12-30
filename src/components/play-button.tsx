@@ -10,26 +10,42 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { useLanguage, useTexts, type Language } from '@/i18n';
+
 /** Width over height of jogar.webp. */
 export const PLAY_BUTTON_RATIO = 900 / 338;
+
+/** The word is part of the picture: each language has its own. */
+const LOOKS: Record<'home' | 'window', { ratio: number; source: Record<Language, number> }> = {
+  home: {
+    ratio: PLAY_BUTTON_RATIO,
+    source: {
+      en: require('@/assets/images/game/jogar.webp'),
+      pt: require('@/assets/images/game/jogar-pt.webp'),
+    },
+  },
+  window: {
+    ratio: 666 / 232,
+    source: {
+      en: require('@/assets/images/map/janela-play.webp'),
+      pt: require('@/assets/images/map/janela-jogar.webp'),
+    },
+  },
+};
+export const WINDOW_PLAY_IMAGES = Object.values(LOOKS.window.source);
 
 type Props = {
   width: number;
   onPress: () => void;
-  /** Another picture for the button, with its width over height. */
-  source?: number;
-  ratio?: number;
+  look?: keyof typeof LOOKS;
   style?: StyleProp<ViewStyle>;
 };
 
 /** Breathes slowly while it waits, and sinks under the finger. */
-export function PlayButton({
-  width,
-  onPress,
-  source = require('@/assets/images/game/jogar.webp'),
-  ratio = PLAY_BUTTON_RATIO,
-  style,
-}: Props) {
+export function PlayButton({ width, onPress, look = 'home', style }: Props) {
+  const { ratio, source } = LOOKS[look];
+  const language = useLanguage();
+  const { play } = useTexts();
   const breath = useSharedValue(0);
   const press = useSharedValue(0);
   useEffect(() => {
@@ -45,10 +61,10 @@ export function PlayButton({
       onPressIn={() => press.set(withTiming(1, { duration: 70 }))}
       onPressOut={() => press.set(withSpring(0, { damping: 8, stiffness: 260 }))}
       accessibilityRole="button"
-      accessibilityLabel="Jogar"
+      accessibilityLabel={play}
       style={[{ width, aspectRatio: ratio }, style]}>
       <Animated.View style={[StyleSheet.absoluteFill, scale]}>
-        <Image source={source} style={StyleSheet.absoluteFill} />
+        <Image source={source[language]} style={StyleSheet.absoluteFill} />
       </Animated.View>
     </Pressable>
   );

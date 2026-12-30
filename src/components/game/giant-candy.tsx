@@ -11,7 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { COMBO_WINDUP_MS, type Combo } from '@/game/engine';
-import { CANDY_IMAGES } from './candy';
+import { candyImage } from './candy';
 
 /** Winds up over the board when two special candies are combined, then bursts with the blast. */
 export function GiantCandy({ combo, cell }: { combo: Combo; cell: number }) {
@@ -51,7 +51,7 @@ export function GiantCandy({ combo, cell }: { combo: Combo; cell: number }) {
         },
         style,
       ]}>
-      <Image source={CANDY_IMAGES[combo.kind][combo.special]} style={StyleSheet.absoluteFill} contentFit="contain" />
+      <Image source={candyImage(combo.kind, combo.special)} style={StyleSheet.absoluteFill} contentFit="contain" />
     </Animated.View>
   );
 }

@@ -12,6 +12,8 @@ export type MapProps = {
   journey: SharedValue<Journey>;
   /** Ms since the celebration of a win began, or -1. */
   party: SharedValue<number>;
+  /** Address of the photo of the player, for the marker, or null for the monster. */
+  photo: string | null;
   /** Off while another screen is on top. */
   active: boolean;
   /** Called once the pictures are ready. */
