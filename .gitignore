@@ -41,3 +41,10 @@ example
 # generated native folders
 /ios
 /android
+
+# copied from node_modules by postinstall
+/public/canvaskit.wasm
+# @generated expo skills start
+.agents/skills/expo-sqlite
+.claude/skills/expo-sqlite
+# @generated expo skills end

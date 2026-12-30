@@ -1,0 +1,163 @@
+import { Image } from 'expo-image';
+import { useEffect, useRef } from 'react';
+import { StyleSheet, View } from 'react-native';
+import {
+  GestureDetector,
+  useCompetingGestures,
+  usePanGesture,
+  useTapGesture,
+} from 'react-native-gesture-handler';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
+
+import { SIZE, type Blast, type Pos } from '@/game/engine';
+import type { useGame } from '@/game/use-game';
+import { Candy, CANDY_IMAGES } from './candy';
+import { FxLayer } from './fx/fx-layer';
+import { GiantCandy } from './giant-candy';
+
+// In tabuleiro.webp (1254px wide) the grid starts at 27px and spans 1200px.
+const GRID_INSET = 27 / 1254;
+const GRID_SPAN = 1200 / 1254;
+
+const isAt = (pos: Pos | null | undefined, row: number, col: number) =>
+  pos?.row === row && pos.col === col;
+
+export function Board({ game, size }: { game: ReturnType<typeof useGame>; size: number }) {
+  const { pieces, event, selected, hint, swipe, tap } = game;
+  const span = size * GRID_SPAN;
+  const cell = span / SIZE;
+  const gridFrame = { left: size * GRID_INSET, top: size * GRID_INSET, width: span, height: span };
+
+  const dragged = useRef<Pos | null>(null);
+  const cellAt = (x: number, y: number): Pos => {
+    const clamp = (value: number) => Math.min(Math.max(Math.floor(value / cell), 0), SIZE - 1);
+    return { row: clamp(y), col: clamp(x) };
+  };
+
+  const pan = usePanGesture({
+    runOnJS: true,
+    minDistance: 6,
+    onBegin: (event) => {
+      dragged.current = cellAt(event.x, event.y);
+    },
+    onUpdate: ({ translationX, translationY }) => {
+      const from = dragged.current;
+      if (!from || Math.max(Math.abs(translationX), Math.abs(translationY)) < cell * 0.3) return;
+      dragged.current = null;
+      const horizontal = Math.abs(translationX) > Math.abs(translationY);
+      swipe(from, {
+        row: from.row + (horizontal ? 0 : Math.sign(translationY)),
+        col: from.col + (horizontal ? Math.sign(translationX) : 0),
+      });
+    },
+  });
+  const press = useTapGesture({
+    runOnJS: true,
+    onActivate: (event) => tap(cellAt(event.x, event.y)),
+  });
+  const gesture = useCompetingGestures(pan, press);
+
+  // The board kicks along the direction of the strongest blast and settles, instead of jittering.
+  const kick = useSharedValue(0);
+  const kickX = useSharedValue(0);
+  const kickY = useSharedValue(0);
+  useEffect(() => {
+    if (!event || event.step.blasts.length === 0) return;
+    const power = (blast: Blast) => (blast.type === 'bomb' ? 7 : 4) + blast.radius * 3;
+    const strongest = event.step.blasts.reduce((a, b) => (power(b) > power(a) ? b : a));
+    const together = event.step.blasts.filter((blast) => blast.start === strongest.start);
+    kickX.set(together.some((blast) => blast.type !== 'col') ? power(strongest) : 0);
+    kickY.set(together.some((blast) => blast.type !== 'row') ? power(strongest) : 0);
+    kick.set(
+      withDelay(
+        strongest.start,
+        withSequence(
+          withTiming(1, { duration: 0 }),
+          withTiming(0, { duration: 420, easing: Easing.out(Easing.quad) }),
+        ),
+      ),
+    );
+  }, [event, kick, kickX, kickY]);
+  const shakeStyle = useAnimatedStyle(() => {
+    const left = kick.get();
+    return {
+      transform: [
+        { translateX: kickX.get() * left * Math.sin(left * 24) },
+        { translateY: kickY.get() * left * Math.cos(left * 21) * Math.min(1, left * 4) },
+      ],
+    };
+  });
+
+  return (
+    <Animated.View style={[{ width: size, height: size }, shakeStyle]}>
+      <Image source={require('@/assets/images/game/tabuleiro.webp')} style={StyleSheet.absoluteFill} />
+
+      {/* Decodes the special candies ahead of time, so they never pop in blank. */}
+      <View style={styles.preload} pointerEvents="none">
+        {CANDY_IMAGES.flatMap((set, kind) =>
+          Object.entries(set).map(([name, source]) => (
+            <Image key={`${kind}-${name}`} source={source} style={styles.preloadImage} />
+          )),
+        )}
+      </View>
+
+      <GestureDetector gesture={gesture}>
+        <View style={[styles.grid, gridFrame]} collapsable={false}>
+          {selected && (
+            <View
+              style={[
+                styles.selection,
+                { left: selected.col * cell, top: selected.row * cell, width: cell, height: cell },
+              ]}
+            />
+          )}
+          {pieces.map((piece) => (
+            <Candy
+              key={piece.id}
+              piece={piece}
+              cell={cell}
+              selected={isAt(selected, piece.row, piece.col)}
+              hinted={isAt(hint?.from, piece.row, piece.col) || isAt(hint?.to, piece.row, piece.col)}
+            />
+          ))}
+        </View>
+      </GestureDetector>
+
+      <View style={[styles.effects, gridFrame]} pointerEvents="none">
+        {event?.step.combo && <GiantCandy key={event.id} combo={event.step.combo} cell={cell} />}
+        <FxLayer event={event} cell={cell} span={span} />
+      </View>
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  grid: {
+    position: 'absolute',
+    overflow: 'hidden',
+  },
+  effects: {
+    position: 'absolute',
+  },
+  selection: {
+    position: 'absolute',
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 246, 220, 0.55)',
+  },
+  preload: {
+    position: 'absolute',
+    opacity: 0,
+  },
+  preloadImage: {
+    position: 'absolute',
+    width: 44,
+    height: 44,
+  },
+});
